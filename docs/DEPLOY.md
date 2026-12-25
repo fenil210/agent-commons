@@ -34,8 +34,11 @@ This note describes the artifact produced by `npm run build`.
 
 Required:
 
-- `OWNER_PASSWORD`
 - `SESSION_SECRET`
+
+Optional:
+
+- `OWNER_PASSWORD`. If this secret is unset, the first visit shows **Create your owner password**. That claim stores a hash in D1. After it succeeds, later visits use the normal login.
 
 Set them with `wrangler secret put` or the Workers secrets API. Do not put them in `vars`.
 
@@ -67,7 +70,7 @@ Uploading only `index.js` is not enough. The SPA, CSS, and JS will 404 without t
 
 1. Create the D1 database and put its id in `wrangler.jsonc`.
 2. Apply the three SQL migrations.
-3. Set `OWNER_PASSWORD` and `SESSION_SECRET`.
+3. Set `SESSION_SECRET`. Set `OWNER_PASSWORD` if you want secret-based login. If you omit `OWNER_PASSWORD`, the first visit shows the claim form.
 4. Set `PUBLIC_ORIGIN` to the production URL and leave `SEED_DEMO=false`.
 5. Upload the Worker module, source map, Durable Object export, and static assets together.
 6. Open `/health`, then sign in and confirm the first-run invite card shows the `PUBLIC_ORIGIN` join line.

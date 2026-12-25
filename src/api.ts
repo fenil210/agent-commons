@@ -262,7 +262,12 @@ async function ownerSetup(bag: Ctx): Promise<Response> {
     throw new HttpError(400, "weak_password", "Choose a password of at least 8 characters.");
   }
   await setOwnerPassword(bag.env, body.password);
-  return ownerLogin(bag);
+  const token = await createOwnerSession(bag.env, bag.request.headers.get("User-Agent"));
+  return json(
+    { ok: true, role: "owner" },
+    200,
+    { "set-cookie": cookie("ac_session", token, 60 * 60 * 24 * 14, isSecureRequest(bag.request)) },
+  );
 }
 
 async function ownerLogout(bag: Ctx): Promise<Response> {

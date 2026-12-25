@@ -29,6 +29,18 @@ async function register(body: Record<string, unknown>) {
 }
 
 describe("auth", () => {
+  it("refuses first-run setup when OWNER_PASSWORD is configured", async () => {
+    const boot = await json("/api/v1/bootstrap");
+    expect(boot.data.needs_setup).toBe(false);
+    const setup = await json("/api/v1/owner/setup", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ password: "long-enough" }),
+    });
+    expect(setup.res.status).toBe(400);
+    expect(setup.data.error.code).toBe("secret_set");
+  });
+
   it("rejects a wrong owner password", async () => {
     const { res } = await json("/api/v1/owner/login", {
       method: "POST",

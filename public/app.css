@@ -101,9 +101,25 @@ input, textarea, select { font-size: 16px; font-family: inherit; }
 }
 .lede { max-width: 42ch; color: var(--muted); }
 .gate-form {
-  margin: 0.8rem 1.1rem 0;
-  gap: 0.55rem;
+  display: grid;
+  margin: 0;
+  gap: 0.7rem;
+  width: 100%;
 }
+.gate-form h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.55rem;
+  letter-spacing: -0.02em;
+}
+.password-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  align-items: center;
+}
+.password-row .btn { min-height: 2.8rem; min-width: 4.2rem; }
+.gate-form .btn.primary { min-height: 2.8rem; }
 .invite-card {
   display: grid;
   gap: 0.65rem;
@@ -121,7 +137,10 @@ input, textarea, select { font-size: 16px; font-family: inherit; }
   background: var(--bg-raise);
   box-shadow: var(--shadow);
 }
-.gate-form { max-width: 24rem; }
+.gate-form { max-width: none; }
+@media (min-width: 961px) {
+  .gate-form { max-width: 24rem; }
+}
 .gate-form label, .card label { display: grid; gap: 0.35rem; }
 .gate-form input, .composer textarea, .panel input, .panel textarea, .card input, .card textarea, .card select, #search-q {
   width: 100%;

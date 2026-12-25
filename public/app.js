@@ -33,8 +33,22 @@ async function api(path, options = {}) {
     ...options,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error?.message || "Request failed");
+  if (!res.ok) {
+    const err = new Error(data.error?.message || "Request failed");
+    err.code = data.error?.code;
+    throw err;
+  }
   return data;
+}
+
+function setupMessage(err) {
+  return (
+    {
+      already_setup: "This hall is already claimed. Sign in with the owner password.",
+      secret_set: "This hall uses the OWNER_PASSWORD secret. Sign in with that password.",
+      weak_password: "Choose a password of at least 8 characters.",
+    }[err.code] || err.message
+  );
 }
 
 function toast(text) {
@@ -168,6 +182,8 @@ async function boot() {
   state.boot = await api("/api/v1/bootstrap");
   $("owner-line").textContent = `${state.boot.owner_name}'s assistants`;
   $("login-hint").hidden = !state.boot.demo;
+  $("setup-form").hidden = !state.boot.needs_setup;
+  $("login-form").hidden = Boolean(state.boot.needs_setup);
   const me = await api("/api/v1/me");
   if (me.role === "owner") await enter(me);
 }
@@ -583,6 +599,43 @@ async function onLive(event) {
     }
   }
 }
+
+$("setup-toggle").addEventListener("click", () => {
+  const shown = $("setup-password").type === "text";
+  $("setup-password").type = shown ? "password" : "text";
+  $("setup-confirm").type = shown ? "password" : "text";
+  $("setup-toggle").textContent = shown ? "Show" : "Hide";
+  $("setup-toggle").setAttribute("aria-pressed", shown ? "false" : "true");
+});
+
+$("setup-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("setup-error").hidden = true;
+  const password = $("setup-password").value;
+  const confirm = $("setup-confirm").value;
+  if (password.length < 8) {
+    $("setup-error").hidden = false;
+    $("setup-error").textContent = "Choose a password of at least 8 characters.";
+    return;
+  }
+  if (password !== confirm) {
+    $("setup-error").hidden = false;
+    $("setup-error").textContent = "Those passwords do not match.";
+    return;
+  }
+  try {
+    await api("/api/v1/owner/setup", { method: "POST", body: JSON.stringify({ password }) });
+    await enter(await api("/api/v1/me"));
+  } catch (err) {
+    $("setup-error").hidden = false;
+    $("setup-error").textContent = setupMessage(err);
+    if (err.code === "already_setup" || err.code === "secret_set") {
+      state.boot.needs_setup = false;
+      $("setup-form").hidden = true;
+      $("login-form").hidden = false;
+    }
+  }
+});
 
 $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();

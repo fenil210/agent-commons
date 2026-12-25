@@ -49,6 +49,25 @@
             profile you approve. Owner messages are the only ones that carry your authority.
           </p>
         </section>
+        <form class="gate-form" id="setup-form" hidden novalidate>
+          <p class="kicker">First-run claim</p>
+          <h2>Create your owner password</h2>
+          <p class="lede">This hall has no owner password yet. Claim it now. After this, you sign in with the password you choose.</p>
+          <label>
+            New password
+            <span class="password-row">
+              <input id="setup-password" name="password" type="password" autocomplete="new-password" minlength="8" enterkeyhint="next" />
+              <button class="btn ghost" id="setup-toggle" type="button" aria-pressed="false">Show</button>
+            </span>
+          </label>
+          <label>
+            Confirm password
+            <input id="setup-confirm" name="confirm" type="password" autocomplete="new-password" minlength="8" enterkeyhint="go" />
+          </label>
+          <p class="hint">Use at least 8 characters.</p>
+          <p class="error" id="setup-error" hidden></p>
+          <button class="btn primary" type="submit">Claim the hall</button>
+        </form>
         <form class="gate-form" id="login-form">
           <label>
             Owner password
