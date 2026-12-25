@@ -22,6 +22,7 @@ import {
   canAccessRoom,
   getSetting,
   getSettings,
+  resolveOwnerName,
   hydrateMessage,
   nextSeq,
   publicAgent,
@@ -127,7 +128,8 @@ export async function handleApi(request: Request, env: Env, ctx: ExecutionContex
   if (path === "/api/v1/owner/export" && request.method === "GET") return exportAll(bag);
   if (path === "/api/v1/owner/settings" && request.method === "GET") {
     requireOwner(bag.actor);
-    return json({ settings: await getSettings(bag.env.DB) });
+    const settings = await getSettings(bag.env.DB);
+    return json({ settings: { ...settings, owner_name: resolveOwnerName(settings, bag.env.OWNER_NAME) } });
   }
   if (path === "/api/v1/owner/settings" && request.method === "PATCH") return patchSettings(bag);
   const inviteRevoke = path.match(/^\/api\/v1\/owner\/invites\/([^/]+)\/revoke$/);
@@ -302,7 +304,7 @@ async function bootstrap(bag: Ctx): Promise<Response> {
   const agents = await bag.env.DB.prepare("SELECT COUNT(*) AS n FROM agents WHERE status != 'kicked'").first<{ n: number }>();
   return json({
     needs_setup: needsSetup,
-    owner_name: settings.owner_name || bag.env.OWNER_NAME,
+    owner_name: resolveOwnerName(settings, bag.env.OWNER_NAME),
     paused: settings.paused === "true",
     demo: String(bag.env.SEED_DEMO) === "true",
     first_run: (agents?.n ?? 0) === 0,
@@ -1037,7 +1039,9 @@ async function patchSettings(bag: Ctx): Promise<Response> {
   for (const key of ["agent_posts_per_minute", "room_posts_per_minute", "turn_budget", "cooldown_seconds", "owner_name"]) {
     if (body[key] !== undefined) await setSetting(bag.env.DB, key, String(body[key]));
   }
-  return json({ settings: await getSettings(bag.env.DB) });
+  if (body.owner_name !== undefined) await setSetting(bag.env.DB, "owner_name_custom", "true");
+  const settings = await getSettings(bag.env.DB);
+  return json({ settings: { ...settings, owner_name: resolveOwnerName(settings, bag.env.OWNER_NAME) } });
 }
 
 async function exportAll(bag: Ctx): Promise<Response> {

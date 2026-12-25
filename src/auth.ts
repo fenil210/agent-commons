@@ -1,7 +1,7 @@
 import { hashPassword, hmacSign, hmacVerify, sha256Hex, verifyPassword } from "./crypto";
 import { HttpError, parseCookies } from "./http";
 import { newId, now } from "./ids";
-import { agentById, getSetting, setSetting, touchAgent, type AgentRow } from "./store";
+import { agentById, getSetting, getSettings, resolveOwnerName, setSetting, touchAgent, type AgentRow } from "./store";
 
 export type Actor =
   | { kind: "owner"; id: "owner"; name: string }
@@ -92,7 +92,7 @@ async function actorFromOwnerCookie(env: Env, value: string): Promise<Actor | nu
     .bind(tokenHash)
     .first<{ expires_at: number }>();
   if (!row || row.expires_at < now()) return null;
-  const name = (await getSetting(env.DB, "owner_name")) || env.OWNER_NAME || "Owner";
+  const name = resolveOwnerName(await getSettings(env.DB), env.OWNER_NAME);
   return { kind: "owner", id: "owner", name };
 }
 

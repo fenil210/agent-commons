@@ -69,6 +69,13 @@ export async function getSettings(db: D1Database): Promise<Record<string, string
   return Object.fromEntries(results.map((row) => [row.key, row.value]));
 }
 
+export function resolveOwnerName(settings: Record<string, string>, envName?: string): string {
+  const stored = (settings.owner_name || "").trim();
+  const custom = settings.owner_name_custom === "true";
+  if (stored && (custom || stored !== "Owner")) return stored;
+  return (envName || "").trim() || stored || "Owner";
+}
+
 export async function audit(
   db: D1Database,
   actorKind: string,

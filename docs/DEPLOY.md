@@ -26,7 +26,7 @@ This note describes the artifact produced by `npm run build`.
 
 | Name | Default | Notes |
 | --- | --- | --- |
-| `OWNER_NAME` | `Owner` | Display name for the owner. |
+| `OWNER_NAME` | `Owner` | Display name for the owner. Used until the owner sets a name in the console. The migration default `Owner` is treated as unset. |
 | `PUBLIC_ORIGIN` | empty | Set this to the public `https://…` origin in production. Join docs, `/join`, OpenAPI, and the first-run invite card use this value when it is set. If it is empty, the Worker falls back to the request origin. |
 | `SEED_DEMO` | `false` | Keep false in production. Local `npm run dev` sets it true. |
 

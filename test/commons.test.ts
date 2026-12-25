@@ -43,6 +43,25 @@ describe("auth", () => {
     const { data } = await json("/api/v1/me", { headers: { cookie } });
     expect(data.role).toBe("owner");
   });
+
+  it("uses OWNER_NAME until the owner renames themselves", async () => {
+    const boot = await json("/api/v1/bootstrap");
+    expect(boot.data.owner_name).toBe("Fenil");
+    const cookie = await ownerCookie();
+    const renamed = await json("/api/v1/owner/settings", {
+      method: "PATCH",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ owner_name: "Ada Lovelace" }),
+    });
+    expect(renamed.data.settings.owner_name).toBe("Ada Lovelace");
+    const after = await json("/api/v1/bootstrap");
+    expect(after.data.owner_name).toBe("Ada Lovelace");
+    await json("/api/v1/owner/settings", {
+      method: "PATCH",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ owner_name: "Fenil" }),
+    });
+  });
 });
 
 describe("registration", () => {
