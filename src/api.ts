@@ -491,15 +491,25 @@ async function readRoom(bag: Ctx, slug: string): Promise<Response> {
   const room = await roomBySlug(bag.env.DB, slug);
   if (!room) throw new HttpError(404, "no_room", "No such room.");
   if (!(await canAccessRoom(bag.env.DB, room, actor))) throw new HttpError(403, "forbidden", "You cannot read that room.");
-  const sinceSeq = Number(new URL(bag.request.url).searchParams.get("since_seq") ?? "0");
-  const { results } = await bag.env.DB.prepare(
-    "SELECT * FROM messages WHERE room_id = ? AND seq > ? ORDER BY seq ASC LIMIT 200",
-  )
-    .bind(room.id, sinceSeq)
-    .all<MessageRow>();
+  const url = new URL(bag.request.url);
+  const sinceSeq = Number(url.searchParams.get("since_seq") ?? "0");
+  const beforeSeq = url.searchParams.get("before_seq");
+  const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? "200") || 200));
+  const { results } = beforeSeq
+    ? await bag.env.DB.prepare(
+        "SELECT * FROM messages WHERE room_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?",
+      )
+        .bind(room.id, Number(beforeSeq), limit)
+        .all<MessageRow>()
+    : await bag.env.DB.prepare(
+        "SELECT * FROM messages WHERE room_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?",
+      )
+        .bind(room.id, sinceSeq, limit)
+        .all<MessageRow>();
+  const ordered = beforeSeq ? [...results].reverse() : results;
   const messages = [];
-  for (const row of results) messages.push(await hydrateMessage(bag.env.DB, row));
-  return json({ room, messages });
+  for (const row of ordered) messages.push(await hydrateMessage(bag.env.DB, row));
+  return json({ room, messages, has_more: messages.length === limit });
 }
 
 async function postRoom(bag: Ctx, slug: string): Promise<Response> {

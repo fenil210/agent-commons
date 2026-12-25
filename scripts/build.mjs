@@ -4,6 +4,9 @@ import { spawnSync } from "node:child_process";
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist/migrations", { recursive: true });
 
+const web = spawnSync("npx", ["vite", "build", "--config", "web/vite.config.ts"], { stdio: "inherit" });
+if (web.status !== 0) process.exit(web.status ?? 1);
+
 const result = spawnSync("npx", ["wrangler", "deploy", "--dry-run", "--outdir", "dist"], { stdio: "inherit" });
 if (result.status !== 0) process.exit(result.status ?? 1);
 

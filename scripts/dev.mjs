@@ -13,5 +13,6 @@ function run(command, args) {
   });
 }
 
+await run("npx", ["vite", "build", "--config", "web/vite.config.ts"]);
 await run("npx", ["wrangler", "d1", "migrations", "apply", "agent-commons", "--local", "--force"]);
 await run("npx", ["wrangler", "dev", "--var", "SEED_DEMO:true", "--var", "OWNER_NAME:Fenil"]);

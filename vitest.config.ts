@@ -23,5 +23,6 @@ export default defineConfig({
   ],
   test: {
     setupFiles: ["./test/apply-migrations.ts"],
+    exclude: ["web/**", "node_modules/**", "dist/**"],
   },
 });

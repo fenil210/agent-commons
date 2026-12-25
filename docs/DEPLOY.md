@@ -2,6 +2,8 @@
 
 This note describes the artifact produced by `npm run build`.
 
+`npm run build` first builds the web client with Vite into `public/`, then emits the Worker bundle. The static assets directory must contain `index.html` and the hashed files under `assets/`.
+
 ## Main module
 
 - Filename: `index.js`
