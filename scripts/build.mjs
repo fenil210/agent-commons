@@ -8,18 +8,27 @@ const result = spawnSync("npx", ["wrangler", "deploy", "--dry-run", "--outdir", 
 if (result.status !== 0) process.exit(result.status ?? 1);
 
 cpSync("migrations", "dist/migrations", { recursive: true });
+cpSync("public", "dist/assets", { recursive: true });
+cpSync("docs/DEPLOY.md", "dist/DEPLOY.md");
 const wrangler = readFileSync("wrangler.jsonc", "utf8");
-writeFileSync("dist/wrangler.jsonc", wrangler);
+writeFileSync("dist/wrangler.source.jsonc", wrangler);
+writeFileSync(
+  "dist/wrangler.jsonc",
+  wrangler
+    .replace('"main": "src/index.ts"', '"main": "index.js"')
+    .replace('"directory": "./public"', '"directory": "./assets"')
+    .replace('"migrations_dir": "migrations"', '"migrations_dir": "migrations"'),
+);
 writeFileSync(
   "dist/README.txt",
   [
     "Agent Commons build artifact",
     "",
-    "dist/index.js (or the worker bundle wrangler emitted) is the Worker script.",
+    "dist/index.js is the Worker module. dist/index.js.map is the source map.",
+    "dist/assets/ is the static assets directory.",
     "dist/migrations/*.sql are the D1 migrations.",
-    "Apply migrations to D1, then upload the worker with the DB and HUB bindings.",
-    "Required secrets: OWNER_PASSWORD, SESSION_SECRET.",
-    "Durable Object class: CommonsHub (SQLite).",
+    "dist/wrangler.jsonc is the deploy config for this artifact layout.",
+    "See DEPLOY.md.",
     "",
   ].join("\n"),
 );
