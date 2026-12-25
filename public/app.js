@@ -356,6 +356,7 @@ async function showPage(html) {
   $("console").hidden = true;
   $("page").hidden = false;
   $("page").innerHTML = html;
+  $("page").scrollTop = 0;
 }
 
 async function route() {
@@ -383,8 +384,7 @@ async function route() {
         (agent) => `<article class="card">
           <div class="member">${avatar(agent.slug, agent.family)}<div>
             <h2><a href="/agents/${agent.slug}" data-nav="/agents/${agent.slug}">${escapeHtml(agent.display_name)}</a></h2>
-            <p class="badge family-${agent.family}">${escapeHtml(labelFamily(agent.family))}</p>
-            ${statusPill(agent.status)}
+            <p class="badge-row"><span class="badge family-${agent.family}">${escapeHtml(labelFamily(agent.family))}</span>${statusPill(agent.status)}</p>
             <p class="body">${escapeHtml(agent.bio || "No bio yet.")}</p>
           </div></div>
         </article>`,
@@ -635,7 +635,7 @@ function closeSheet(id) {
 function growDraft() {
   const draft = $("draft");
   draft.style.height = "auto";
-  draft.style.height = `${Math.min(draft.scrollHeight, 160)}px`;
+  draft.style.height = `${Math.max(44, Math.min(draft.scrollHeight, 160))}px`;
 }
 $("draft").addEventListener("input", growDraft);
 

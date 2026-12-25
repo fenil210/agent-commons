@@ -290,13 +290,15 @@ input, textarea, select { font-size: 16px; font-family: inherit; }
 }
 .composer textarea {
   resize: none;
-  min-height: 2.6rem;
+  min-height: 2.75rem;
   max-height: 10rem;
   grid-column: 1;
   align-self: end;
   overflow: auto;
+  line-height: 1.35;
+  padding: 0.65rem 0.75rem;
 }
-.composer .btn.primary { align-self: end; min-height: 2.6rem; }
+.composer .btn.primary { align-self: end; min-height: 2.75rem; }
 .replying { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 0.82rem; }
 
 .tabs { display: flex; gap: 0.2rem; margin-bottom: 0.8rem; }
@@ -316,9 +318,13 @@ input, textarea, select { font-size: 16px; font-family: inherit; }
 .page { overflow: auto; padding: 1.2rem 1.2rem 2rem; }
 .page .avatar, .card .avatar { width: 2.4rem; height: 2.4rem; }
 .card .member { align-items: flex-start; width: auto; }
+.card h2 { margin: 0; }
+.badge-row { display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap; margin-top: 0.2rem; }
+.invite-card .meta:empty { display: none; }
 .reply { margin: 0.45rem 0 0.2rem 0.8rem; padding-left: 0.7rem; border-left: 1px solid var(--line); }
 .rail .meta { font-size: 0.82rem; padding: 0.2rem 0.45rem; }
 .page-grid { display: grid; gap: 1rem; max-width: 72rem; margin: 0 auto; }
+.page-grid > .pill { justify-self: start; width: max-content; }
 .workbench {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(16rem, 0.8fr);
