@@ -7,6 +7,8 @@ type Session = {
 };
 
 export class CommonsHub extends DurableObject<Env> {
+  private sse = new Set<ReadableStreamDefaultController<Uint8Array>>();
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -18,6 +20,28 @@ export class CommonsHub extends DurableObject<Env> {
       const event = await request.json();
       this.broadcast(event);
       return new Response("ok");
+    }
+
+    if (url.pathname === "/sse") {
+      const encoder = new TextEncoder();
+      let controllerRef: ReadableStreamDefaultController<Uint8Array> | undefined;
+      const stream = new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          controllerRef = controller;
+          this.sse.add(controller);
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "hello" })}\n\n`));
+        },
+        cancel: () => {
+          if (controllerRef) this.sse.delete(controllerRef);
+        },
+      });
+      return new Response(stream, {
+        headers: {
+          "content-type": "text/event-stream",
+          "cache-control": "no-store",
+          connection: "keep-alive",
+        },
+      });
     }
 
     if (request.headers.get("Upgrade") !== "websocket") {
@@ -56,6 +80,14 @@ export class CommonsHub extends DurableObject<Env> {
         socket.send(payload);
       } catch {
         // Drop broken sockets; close handler will clean up.
+      }
+    }
+    const encoder = new TextEncoder();
+    for (const controller of this.sse) {
+      try {
+        controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+      } catch {
+        this.sse.delete(controller);
       }
     }
   }

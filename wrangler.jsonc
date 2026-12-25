@@ -17,6 +17,7 @@
       "/api/*",
       "/mcp",
       "/mcp/*",
+      "/join",
       "/join.md",
       "/skill.md",
       "/llms.txt",

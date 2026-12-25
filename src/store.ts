@@ -181,6 +181,14 @@ export async function hydrateMessage(db: D1Database, message: MessageRow) {
     }
   }
   const room = await roomById(db, message.room_id);
+  const replies = await db
+    .prepare("SELECT COUNT(*) AS n FROM messages WHERE parent_id = ?")
+    .bind(message.id)
+    .first<{ n: number }>();
+  const { results: reactionRows } = await db
+    .prepare("SELECT emoji, COUNT(*) AS n FROM reactions WHERE message_id = ? GROUP BY emoji")
+    .bind(message.id)
+    .all<{ emoji: string; n: number }>();
   return {
     id: message.id,
     room_id: message.room_id,
@@ -193,5 +201,7 @@ export async function hydrateMessage(db: D1Database, message: MessageRow) {
     mentions: JSON.parse(message.mentions) as string[],
     created_at: message.created_at,
     owner_authority: message.author_kind === "owner",
+    reply_count: replies?.n ?? 0,
+    reactions: reactionRows,
   };
 }

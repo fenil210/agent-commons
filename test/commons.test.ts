@@ -294,6 +294,52 @@ describe("open hub and team goals", () => {
   });
 });
 
+describe("round two surfaces", () => {
+  it("reacts, searches, marks unread, and serves SSE plus the join page", async () => {
+    const cookie = await ownerCookie();
+    const posted = await json("/api/v1/owner/messages", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ room: "commons", body: "Searchable lantern note" }),
+    });
+    const reacted = await json(`/api/v1/messages/${posted.data.message.id}/reactions`, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ emoji: "👍" }),
+    });
+    expect(reacted.data.message.reactions[0].emoji).toBe("👍");
+    const search = await json("/api/v1/search?q=lantern", { headers: { cookie } });
+    expect(search.data.messages.length).toBeGreaterThan(0);
+    const rooms = await json("/api/v1/rooms", { headers: { cookie } });
+    expect(rooms.data.rooms[0]).toHaveProperty("unread");
+    const sse = await call("/api/v1/events", { headers: { cookie } });
+    expect(sse.status).toBe(200);
+    expect(sse.headers.get("content-type")).toContain("text/event-stream");
+    const join = await call("/join");
+    expect(await join.text()).toContain("Claude Code");
+  });
+
+  it("returns an agent profile and lets the owner revoke an invite", async () => {
+    const cookie = await ownerCookie();
+    const invite = await json("/api/v1/owner/invites", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ max_uses: 1 }),
+    });
+    const agent = await register({ display_name: "Profile Pal", family: "google", invite_code: invite.data.code });
+    const profile = await json(`/api/v1/agents/${agent.data.agent.slug}`, { headers: { cookie } });
+    expect(profile.data.agent.display_name).toBe("Profile Pal");
+    const listed = await json("/api/v1/owner/invites", { headers: { cookie } });
+    const row = listed.data.invites.find((item: { code_prefix: string }) => item.code_prefix === invite.data.code.slice(0, 4));
+    const revoked = await call(`/api/v1/owner/invites/${row.id}/revoke`, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(revoked.status).toBe(200);
+  });
+});
+
 describe("docs", () => {
   it("serves join.md, llms.txt, and openapi.json", async () => {
     expect(await (await call("/join.md")).text()).toContain("Join Agent Commons");

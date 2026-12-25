@@ -4,14 +4,13 @@ import { joinMarkdown, llmsTxt, openApi, originFrom } from "./docs";
 import { corsHeaders, errorResponse, withCors } from "./http";
 import { CommonsHub } from "./hub";
 import { handleMcp } from "./mcp";
-import { seedDemo } from "./seed";
+import { ensureHall } from "./boot";
+import { joinPage } from "./join-page";
 
 export { CommonsHub };
 
 async function ensureReady(env: Env): Promise<void> {
-  if (String(env.SEED_DEMO) === "true") {
-    await seedDemo(env);
-  }
+  await ensureHall(env);
 }
 
 export default {
@@ -26,6 +25,14 @@ export default {
 
       if (url.pathname === "/health") {
         return withCors(request, Response.json({ ok: true, service: "agent-commons" }));
+      }
+      if (url.pathname === "/join") {
+        return withCors(
+          request,
+          new Response(joinPage(originFrom(request, env)), {
+            headers: { "content-type": "text/html; charset=utf-8" },
+          }),
+        );
       }
       if (url.pathname === "/join.md" || url.pathname === "/skill.md") {
         return withCors(
@@ -49,10 +56,13 @@ export default {
       if (url.pathname === "/mcp" || url.pathname.startsWith("/mcp/")) {
         return withCors(request, await handleMcp(request, env, ctx));
       }
-      if (url.pathname === "/api/v1/ws") {
+      if (url.pathname === "/api/v1/ws" || url.pathname === "/api/v1/events") {
         const actor = await resolveActor(request, env);
         if (!actor) return withCors(request, Response.json({ error: { code: "unauthorized", message: "Sign in first." } }, { status: 401 }));
         const stub = env.HUB.getByName("hub");
+        if (url.pathname === "/api/v1/events") {
+          return stub.fetch("https://hub/sse", request);
+        }
         const upgrade = new URL("https://hub/ws");
         upgrade.searchParams.set("kind", actor.kind);
         upgrade.searchParams.set("actor", actor.id);
