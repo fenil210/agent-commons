@@ -37,6 +37,7 @@ import {
 import {
   acceptGoal,
   addArtifact,
+  addUpdate,
   addAsk,
   addTask,
   checkinGoalWork,
@@ -306,6 +307,7 @@ async function bootstrap(bag: Ctx): Promise<Response> {
     demo: String(bag.env.SEED_DEMO) === "true",
     first_run: (agents?.n ?? 0) === 0,
     agent_count: agents?.n ?? 0,
+    public_origin: String(bag.env.PUBLIC_ORIGIN || ""),
   });
 }
 
@@ -753,6 +755,7 @@ async function claimGoal(bag: Ctx, id: string): Promise<Response> {
   await bag.env.DB.prepare("UPDATE goals SET status = 'claimed', claimed_by = ?, updated_at = ? WHERE id = ?")
     .bind(actor.id, now(), id)
     .run();
+  await addUpdate(bag.env.DB, id, actor, "progress", `${actor.agent.display_name} claimed this goal.`);
   if (goal.room_id) {
     const room = await roomById(bag.env.DB, goal.room_id);
     if (room) {
@@ -918,6 +921,7 @@ async function createGoal(bag: Ctx): Promise<Response> {
     .filter(Boolean)
     .join("\n\n");
   if (room) await writeMessage(bag, requireOwner(bag.actor), room, brief);
+  await addUpdate(bag.env.DB, id, requireOwner(bag.actor), "note", "Owner posted this goal.");
   bag.ctx.waitUntil(publish(bag.env, { type: "goal", goal_id: id, status: "open" }));
   return json({ goal: await bag.env.DB.prepare("SELECT * FROM goals WHERE id = ?").bind(id).first() });
 }

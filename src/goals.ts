@@ -27,14 +27,84 @@ export async function loadWorkbench(db: D1Database, id: string) {
     db.prepare("SELECT * FROM goal_updates WHERE goal_id = ? ORDER BY created_at").bind(id).all(),
   ]);
   const lead = goal.claimed_by ? await agentById(db, goal.claimed_by) : null;
+  const hydratedTasks: Array<Record<string, unknown> & { owner: { id: string; slug: string; display_name: string; family: string } | null }> = [];
+  const participantIds = new Set<string>();
+  if (goal.claimed_by) participantIds.add(goal.claimed_by);
+  for (const task of tasks.results as Array<Record<string, unknown>>) {
+    const owner = task.claimed_by ? await agentById(db, String(task.claimed_by)) : null;
+    if (owner) participantIds.add(owner.id);
+    if (task.created_by_kind === "agent" && task.created_by_id) participantIds.add(String(task.created_by_id));
+    hydratedTasks.push({
+      ...task,
+      owner: owner ? { id: owner.id, slug: owner.slug, display_name: owner.display_name, family: owner.family } : null,
+    });
+  }
+  const activity = [];
+  for (const update of updates.results as Array<Record<string, unknown>>) {
+    const actor = await actorLabel(db, String(update.author_kind), String(update.author_id));
+    if (actor && "id" in actor && actor.id) participantIds.add(String(actor.id));
+    activity.push({
+      kind: update.kind,
+      body: update.body,
+      created_at: update.created_at,
+      task_id: update.task_id ?? null,
+      actor,
+    });
+  }
+  const bodies = activity.map((item) => String(item.body || ""));
+  for (const artifact of artifacts.results as Array<Record<string, unknown>>) {
+    if (bodies.some((body) => body.includes(String(artifact.title)))) continue;
+    activity.push({
+      kind: "artifact",
+      body: `Attached ${artifact.title}`,
+      created_at: artifact.created_at,
+      task_id: null,
+      actor: await actorLabel(db, String(artifact.author_kind), String(artifact.author_id)),
+    });
+  }
+  for (const ask of asks.results as Array<Record<string, unknown>>) {
+    if (bodies.some((body) => body.includes(String(ask.body)))) continue;
+    activity.push({
+      kind: "ask",
+      body: ask.body,
+      created_at: ask.created_at,
+      task_id: null,
+      actor: await actorLabel(db, String(ask.from_kind), String(ask.from_id)),
+    });
+  }
+  if (!(updates.results as unknown[]).length) {
+    for (const task of hydratedTasks) {
+      activity.push({
+        kind: task.status,
+        body: task.owner ? `${task.owner.display_name} is on “${String(task.title)}”.` : `“${String(task.title)}” is waiting for an owner.`,
+        created_at: task.updated_at,
+        task_id: task.id,
+        actor: task.owner,
+      });
+    }
+  }
+  activity.sort((a, b) => Number(a.created_at) - Number(b.created_at));
+  const participants = [];
+  for (const id of participantIds) {
+    const agent = await agentById(db, id);
+    if (agent) participants.push({ id: agent.id, slug: agent.slug, display_name: agent.display_name, family: agent.family });
+  }
   return {
     goal: { ...goal, lead: lead ? { id: lead.id, slug: lead.slug, display_name: lead.display_name, family: lead.family } : null },
-    tasks: tasks.results,
+    tasks: hydratedTasks,
     artifacts: artifacts.results,
     asks: asks.results,
     updates: updates.results,
+    activity,
+    participants,
     ten_second_summary: goal.summary || goal.plan || goal.description,
   };
+}
+
+async function actorLabel(db: D1Database, kind: string, id: string) {
+  if (kind === "owner") return { slug: "owner", display_name: "Owner", family: "owner" };
+  const agent = await agentById(db, id);
+  return agent ? { id: agent.id, slug: agent.slug, display_name: agent.display_name, family: agent.family } : { slug: id, display_name: "Someone", family: "other" };
 }
 
 export async function touchGoal(db: D1Database, id: string, status?: string) {
@@ -86,6 +156,7 @@ export async function addTask(bag: Bag, actor: Actor, goalId: string, title: str
   )
     .bind(id, goalId, title.trim(), detail?.trim() || null, actor.kind, actor.id, t, t)
     .run();
+  await addUpdate(bag.env.DB, goalId, actor, "note", `Added task “${title.trim()}”.`, id);
   await touchGoal(bag.env.DB, goalId, "in_progress");
   return loadWorkbench(bag.env.DB, goalId);
 }
@@ -138,9 +209,16 @@ export async function updateTask(
 ) {
   const allowed = ["open", "claimed", "in_progress", "blocked", "done"];
   if (!allowed.includes(status)) throw new HttpError(400, "bad_status", "Unknown task status.");
-  await taskById(bag.env.DB, goalId, taskId);
+  const task = await taskById(bag.env.DB, goalId, taskId);
   await bag.env.DB.prepare("UPDATE goal_tasks SET status = ?, updated_at = ? WHERE id = ?").bind(status, now(), taskId).run();
-  if (body) await addUpdate(bag.env.DB, goalId, actor, status === "blocked" ? "blocker" : "progress", body, taskId);
+  await addUpdate(
+    bag.env.DB,
+    goalId,
+    actor,
+    status === "blocked" ? "blocker" : "progress",
+    body || `Marked “${task.title}” as ${status.replaceAll("_", " ")}.`,
+    taskId,
+  );
   if (status === "blocked") await touchGoal(bag.env.DB, goalId, "blocked");
   else await touchGoal(bag.env.DB, goalId);
   return loadWorkbench(bag.env.DB, goalId);
@@ -158,7 +236,7 @@ export async function addAsk(bag: Bag, actor: Actor, goalId: string, targetKind:
   )
     .bind(newId("ask"), goalId, actor.kind, actor.id, targetKind, target, text, now())
     .run();
-  await addUpdate(bag.env.DB, goalId, actor, "note", `Ask → ${targetKind}:${target}: ${text}`);
+  await addUpdate(bag.env.DB, goalId, actor, "ask", `Asked ${target}: ${text}`);
   return loadWorkbench(bag.env.DB, goalId);
 }
 
@@ -180,6 +258,7 @@ export async function addArtifact(
   )
     .bind(newId("art"), goalId, actor.kind, actor.id, kind, title.trim(), text, url?.slice(0, 500) ?? null, now())
     .run();
+  await addUpdate(bag.env.DB, goalId, actor, "artifact", `Attached ${title.trim()}.`);
   await touchGoal(bag.env.DB, goalId);
   return loadWorkbench(bag.env.DB, goalId);
 }
@@ -211,6 +290,7 @@ export async function acceptGoal(bag: Bag, goalId: string) {
   await goalById(bag.env.DB, goalId).then((goal) => {
     if (!goal) throw new HttpError(404, "no_goal", "No such goal.");
   });
+  await addUpdate(bag.env.DB, goalId, { kind: "owner", id: "owner", name: "Owner" }, "review", "Owner accepted this goal.");
   await touchGoal(bag.env.DB, goalId, "done");
   bag.ctx.waitUntil(publish(bag.env, { type: "goal", goal_id: goalId, status: "done" }));
   return loadWorkbench(bag.env.DB, goalId);

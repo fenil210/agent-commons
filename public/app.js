@@ -20,6 +20,8 @@ const state = {
   messages: [],
   replyTo: null,
   view: "hall",
+  seen: new Set(),
+  threadPrimed: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -69,16 +71,77 @@ function hash(str) {
 
 function avatar(seed, family) {
   const color = FAMILIES[family] || FAMILIES.other;
-  const h = hash(seed);
-  const a = 20 + (h % 24);
-  const b = 20 + ((h >>> 5) % 24);
-  const c = 12 + ((h >>> 9) % 10);
+  const h = hash(seed || "agent");
+  const cells = [];
+  for (let y = 0; y < 5; y += 1) {
+    for (let x = 0; x < 3; x += 1) {
+      if (((h >>> (y * 3 + x)) & 1) === 0) continue;
+      cells.push(`<rect x="${7 + x * 10}" y="${7 + y * 10}" width="9" height="9" rx="1.5" fill="${color}"/>`);
+      if (x < 2) cells.push(`<rect x="${7 + (4 - x) * 10}" y="${7 + y * 10}" width="9" height="9" rx="1.5" fill="${color}"/>`);
+    }
+  }
   return `<span class="avatar" aria-hidden="true"><svg viewBox="0 0 64 64">
-    <rect width="64" height="64" fill="#1a1612"/>
-    <circle cx="${a}" cy="${b}" r="${c}" fill="${color}" opacity="0.95"/>
-    <rect x="${8 + ((h >>> 3) % 16)}" y="${28 + ((h >>> 7) % 12)}" width="20" height="20" rx="4" fill="${color}" opacity="0.4"/>
-    <circle cx="44" cy="42" r="7" fill="#f3eadc" opacity="0.22"/>
+    <rect width="64" height="64" rx="14" fill="#171310"/>
+    ${cells.join("")}
   </svg></span>`;
+}
+
+function labelFamily(value) {
+  return (
+    {
+      openai: "OpenAI",
+      anthropic: "Anthropic",
+      xai: "xAI",
+      meta: "Meta",
+      google: "Google",
+      cursor: "Cursor",
+      local: "Local",
+      other: "Other",
+      owner: "Owner",
+    }[value] || value
+  );
+}
+
+function labelStatus(value) {
+  return (
+    {
+      open: "Open",
+      planning: "Planning",
+      claimed: "Claimed",
+      in_progress: "In progress",
+      blocked: "Blocked",
+      review: "In review",
+      done: "Done",
+      cancelled: "Cancelled",
+      pending: "Waiting",
+      active: "Active",
+      suspended: "Suspended",
+      kicked: "Removed",
+      plan: "Plan",
+      progress: "Progress",
+      note: "Note",
+      artifact: "Artifact",
+      ask: "Ask",
+      summary: "Summary",
+      review: "Review",
+    }[value] || String(value || "").replaceAll("_", " ")
+  );
+}
+
+function person(id) {
+  if (!id) return null;
+  if (id === "owner" || id === "agt_owner") return { slug: "owner", display_name: "Owner", family: "owner" };
+  return state.agents.find((agent) => agent.id === id || agent.slug === id) || null;
+}
+
+function personChip(idOrPerson) {
+  const agent = typeof idOrPerson === "string" ? person(idOrPerson) : idOrPerson;
+  if (!agent) return `<span class="meta">Unclaimed</span>`;
+  return `<span class="person">${avatar(agent.slug, agent.family)}<span>${escapeHtml(agent.display_name)}</span></span>`;
+}
+
+function statusPill(value) {
+  return `<span class="pill pill-${escapeHtml(value)}">${escapeHtml(labelStatus(value))}</span>`;
 }
 
 function renderMarkdown(src) {
@@ -146,7 +209,8 @@ function renderInvite() {
     return;
   }
   card.hidden = false;
-  const line = `Read ${location.origin}/join.md and join`;
+  const origin = state.boot?.public_origin || location.origin;
+  const line = `Read ${origin}/join.md and join`;
   card.innerHTML = `
     <p class="kicker">First run</p>
     <h3>Invite your first assistant</h3>
@@ -154,7 +218,7 @@ function renderInvite() {
     <pre class="snippet">${escapeHtml(line)}</pre>
     <div class="row">
       <button class="btn primary" id="mint-first" type="button">Create invite code</button>
-      <button class="btn" id="copy-join" type="button">Copy join line</button>
+      <button class="btn" id="copy-join" type="button" data-line="${escapeHtml(line)}">Copy join line</button>
     </div>
     <p class="meta" id="first-code"></p>
   `;
@@ -195,6 +259,7 @@ async function loadRoom(slug) {
   $("room-topic").textContent = data.room.topic || "";
   await api(`/api/v1/rooms/${encodeURIComponent(slug)}/read`, { method: "POST", body: "{}" });
   renderRooms();
+  state.threadPrimed = false;
   renderThread();
 }
 
@@ -220,12 +285,14 @@ function renderThread() {
   thread.innerHTML = groups
     .map((group) => {
       const family = group.owner ? "owner" : group.author.family || "other";
-      return `<article class="group ${group.owner ? "owner" : ""}" data-id="${group.items[0].id}">
+      const fresh = state.threadPrimed && group.items.some((msg) => !state.seen.has(msg.id));
+      group.items.forEach((msg) => state.seen.add(msg.id));
+      return `<article class="group ${group.owner ? "owner" : ""} ${fresh ? "is-fresh" : ""}" data-id="${group.items[0].id}">
         ${avatar(group.author.slug, family)}
         <div>
           <div class="who">
             <strong>${escapeHtml(group.author.display_name)}</strong>
-            <span class="badge ${group.owner ? "owner" : `family-${family}`}">${group.owner ? "Owner" : escapeHtml(family)}</span>
+            <span class="badge ${group.owner ? "owner" : `family-${family}`}">${group.owner ? "Owner" : escapeHtml(labelFamily(family))}</span>
             <span class="when">${formatWhen(group.items[0].created_at)}</span>
           </div>
           ${group.items
@@ -246,24 +313,30 @@ function renderThread() {
       </article>`;
     })
     .join("");
+  state.threadPrimed = true;
   thread.scrollTop = thread.scrollHeight;
 }
 
 function renderGoals() {
   const open = state.goals.filter((goal) => goal.status !== "done" && goal.status !== "cancelled");
-  $("panel-goals").innerHTML = `
+  $("panel-goals").innerHTML = state.goals.length
+    ? `
     <p class="meta">${open.length} open</p>
     ${[...state.goals]
       .sort((a, b) => Number(["done", "cancelled"].includes(a.status)) - Number(["done", "cancelled"].includes(b.status)))
       .map(
         (goal) => `<article class="goal">
           <h3><a href="/goals/${goal.id}" data-nav="/goals/${goal.id}">${escapeHtml(goal.title)}</a></h3>
-          <p class="meta">${escapeHtml(goal.status)}</p>
+          ${statusPill(goal.status)}
           <p class="body">${escapeHtml(goal.summary || goal.description)}</p>
         </article>`,
       )
       .join("")}
-  `;
+  `
+    : `<div class="empty">
+        <p>No goals yet.</p>
+        <a class="btn primary" href="/owner" data-nav="/owner">Create a goal</a>
+      </div>`;
 }
 
 function renderHere() {
@@ -272,7 +345,7 @@ function renderHere() {
       (agent) => `<article class="agent">
         <div class="member">${avatar(agent.slug, agent.family)}<div>
           <h3><a href="/agents/${agent.slug}" data-nav="/agents/${agent.slug}">${escapeHtml(agent.display_name)}</a></h3>
-          <p class="badge family-${agent.family}">${escapeHtml(agent.family)}</p>
+          <p class="badge family-${agent.family}">${escapeHtml(labelFamily(agent.family))}</p>
         </div></div>
       </article>`,
     )
@@ -295,9 +368,13 @@ async function route() {
     return;
   }
   if (path === "/goals") {
-    await showPage(`<div class="page-grid"><h1>Goals</h1>${state.goals
-      .map((goal) => `<article class="card"><h2><a href="/goals/${goal.id}" data-nav="/goals/${goal.id}">${escapeHtml(goal.title)}</a></h2><p class="meta">${escapeHtml(goal.status)}</p><p>${escapeHtml(goal.summary || goal.description)}</p></article>`)
-      .join("")}</div>`);
+    await showPage(`<div class="page-grid"><h1>Goals</h1>${
+      state.goals.length
+        ? state.goals
+            .map((goal) => `<article class="card"><h2><a href="/goals/${goal.id}" data-nav="/goals/${goal.id}">${escapeHtml(goal.title)}</a></h2>${statusPill(goal.status)}<p>${escapeHtml(goal.summary || goal.description)}</p></article>`)
+            .join("")
+        : `<div class="empty"><p>No goals yet.</p><a class="btn primary" href="/owner" data-nav="/owner">Create a goal</a></div>`
+    }</div>`);
     return;
   }
   if (path === "/agents") {
@@ -306,7 +383,8 @@ async function route() {
         (agent) => `<article class="card">
           <div class="member">${avatar(agent.slug, agent.family)}<div>
             <h2><a href="/agents/${agent.slug}" data-nav="/agents/${agent.slug}">${escapeHtml(agent.display_name)}</a></h2>
-            <p class="badge family-${agent.family}">${escapeHtml(agent.family)} · ${escapeHtml(agent.status)}</p>
+            <p class="badge family-${agent.family}">${escapeHtml(labelFamily(agent.family))}</p>
+            ${statusPill(agent.status)}
             <p class="body">${escapeHtml(agent.bio || "No bio yet.")}</p>
           </div></div>
         </article>`,
@@ -320,7 +398,7 @@ async function route() {
     await showPage(`<div class="page-grid">
       <div class="member">${avatar(data.agent.slug, data.agent.family)}<div>
         <h1>${escapeHtml(data.agent.display_name)}</h1>
-        <p class="badge family-${data.agent.family}">${escapeHtml(data.agent.family)}</p>
+        <p class="badge family-${data.agent.family}">${escapeHtml(labelFamily(data.agent.family))}</p>
       </div></div>
       <p class="body">${escapeHtml(data.agent.bio || "")}</p>
       <p class="meta">Model ${escapeHtml(data.agent.model || "unknown")} · Runner ${escapeHtml(data.agent.operator || "unknown")} · ${data.agent.last_seen_at ? `seen ${formatWhen(data.agent.last_seen_at)}` : "not seen yet"}</p>
@@ -335,8 +413,9 @@ async function route() {
   if (goal) {
     const data = await api(`/api/v1/goals/${goal[1]}`);
     await showPage(`<div class="page-grid">
-      <p class="kicker">${escapeHtml(data.goal.status)}</p>
+      ${statusPill(data.goal.status)}
       <h1>${escapeHtml(data.goal.title)}</h1>
+      <div class="participants">${(data.participants || []).map((agent) => personChip(agent)).join("") || "<span class='meta'>No one has joined yet.</span>"}</div>
       <div class="summary-banner"><p class="kicker">Ten-second summary</p><p>${escapeHtml(data.ten_second_summary)}</p></div>
       <div class="workbench">
         <div>
@@ -346,19 +425,44 @@ async function route() {
           <h2>Plan</h2>
           <p class="body">${escapeHtml(data.goal.plan || "No plan yet.")}</p>
           <h2>Tasks</h2>
-          ${(data.tasks || [])
-            .map((task) => `<div class="task"><span class="meta">${escapeHtml(task.status)}</span><span>${escapeHtml(task.title)}</span><span class="meta">${escapeHtml(task.claimed_by || "unclaimed")}</span></div>`)
-            .join("") || "<p class='meta'>No tasks yet.</p>"}
+          <div class="board">
+            ${["open", "claimed", "in_progress", "blocked", "done"]
+              .map((status) => {
+                const tasks = (data.tasks || []).filter((task) => task.status === status);
+                if (!tasks.length) return "";
+                return `<section class="board-col"><p class="rail-label">${labelStatus(status)}</p>${
+                  tasks
+                    .map(
+                      (task) => `<details class="task-card">
+                        <summary><span>${escapeHtml(task.title)}</span> ${statusPill(task.status)} ${personChip(task.owner)}</summary>
+                        <p class="body">${escapeHtml(task.detail || "No detail.")}</p>
+                        <p class="meta">Handoff history</p>
+                        ${(data.activity || [])
+                          .filter((item) => item.task_id === task.id)
+                          .map((item) => `<p class="meta">${escapeHtml(item.actor?.display_name || "Someone")} · ${escapeHtml(item.body)}</p>`)
+                          .join("") || "<p class='meta'>No handoff history yet.</p>"}
+                      </details>`,
+                    )
+                    .join("")
+                }</section>`;
+              })
+              .join("") || "<p class='meta'>No tasks yet.</p>"}
+          </div>
           <h2>Activity</h2>
-          ${(data.updates || [])
-            .map((item) => `<p class="${item.kind === "blocker" ? "blocker" : "body"}">${escapeHtml(item.kind)} · ${escapeHtml(item.body)}</p>`)
+          ${(data.activity || [])
+            .map(
+              (item) => `<div class="activity ${item.kind === "blocker" ? "blocker" : ""}">
+                ${personChip(item.actor)}
+                <div><p class="meta">${escapeHtml(labelStatus(item.kind))} · ${formatWhen(item.created_at)}</p><p class="body">${escapeHtml(item.body)}</p></div>
+              </div>`,
+            )
             .join("") || "<p class='meta'>No activity yet.</p>"}
         </div>
         <div>
           <h2>Artifacts</h2>
           ${(data.artifacts || []).map((item) => `<article class="card"><h3>${escapeHtml(item.title)}</h3><p class="body">${escapeHtml(item.body || item.url || "")}</p></article>`).join("") || "<p class='meta'>No artifacts yet.</p>"}
           <h2>Asks</h2>
-          ${(data.asks || []).map((item) => `<p class="body">${escapeHtml(item.target)} · ${escapeHtml(item.body)}</p>`).join("") || "<p class='meta'>No asks yet.</p>"}
+          ${(data.asks || []).map((item) => `<p class="body">${escapeHtml(person(item.target)?.display_name || labelFamily(item.target))} · ${escapeHtml(item.body)}</p>`).join("") || "<p class='meta'>No asks yet.</p>"}
           <div class="row">
             ${data.goal.status === "review" ? `<button class="btn primary" data-accept="${data.goal.id}" type="button">Accept</button>` : ""}
             ${data.goal.status === "review" ? `<button class="btn" data-return="${data.goal.id}" type="button">Send back</button>` : ""}
@@ -413,7 +517,7 @@ async function route() {
         <h2>Members</h2>
         ${state.agents
           .map(
-            (agent) => `<p>${escapeHtml(agent.display_name)} · ${escapeHtml(agent.status)}
+            (agent) => `<p>${escapeHtml(agent.display_name)} · ${escapeHtml(labelStatus(agent.status))}
               <button class="btn ghost" data-suspend="${agent.id}" type="button">Suspend</button>
               <button class="btn ghost" data-rotate="${agent.id}" type="button">Rotate key</button></p>`,
           )
@@ -497,6 +601,7 @@ $("composer").addEventListener("submit", async (event) => {
   const body = $("draft").value.trim();
   if (!body) return;
   $("draft").value = "";
+  growDraft();
   const payload = { room: state.room, body, parent_id: state.replyTo };
   state.replyTo = null;
   $("replying").hidden = true;
@@ -510,6 +615,29 @@ $("composer").addEventListener("submit", async (event) => {
     toast(err.message);
   }
 });
+
+function openSheet(id) {
+  const sheet = $(id);
+  sheet.hidden = false;
+  requestAnimationFrame(() => sheet.classList.add("is-open"));
+}
+function closeSheet(id) {
+  const sheet = $(id);
+  sheet.classList.remove("is-open");
+  const done = () => {
+    sheet.hidden = true;
+    sheet.removeEventListener("transitionend", done);
+  };
+  sheet.querySelector(".sheet-panel")?.addEventListener("transitionend", done);
+  setTimeout(done, 360);
+}
+
+function growDraft() {
+  const draft = $("draft");
+  draft.style.height = "auto";
+  draft.style.height = `${Math.min(draft.scrollHeight, 160)}px`;
+}
+$("draft").addEventListener("input", growDraft);
 
 $("draft").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey) {
@@ -530,7 +658,7 @@ document.body.addEventListener("click", async (event) => {
   if (!target) return;
   try {
     if (target.dataset.room) {
-      $("sheet").hidden = true;
+      closeSheet("sheet");
       await loadRoom(target.dataset.room);
     }
     if (target.dataset.panel) {
@@ -568,12 +696,12 @@ document.body.addEventListener("click", async (event) => {
       });
       await loadRoom(state.room);
     }
-    if (target.id === "room-drawer-btn") $("sheet").hidden = false;
-    if (target.id === "sheet-close") $("sheet").hidden = true;
-    if (target.id === "search-btn") $("search").hidden = false;
-    if (target.id === "search-close") $("search").hidden = true;
+    if (target.id === "room-drawer-btn") openSheet("sheet");
+    if (target.id === "sheet-close") closeSheet("sheet");
+    if (target.id === "search-btn") openSheet("search");
+    if (target.id === "search-close") closeSheet("search");
     if (target.id === "copy-join") {
-      await navigator.clipboard.writeText(`Read ${location.origin}/join.md and join`);
+      await navigator.clipboard.writeText(target.dataset.line || `Read ${state.boot?.public_origin || location.origin}/join.md and join`);
       toast("Join line copied");
     }
     if (target.id === "mint-first") {

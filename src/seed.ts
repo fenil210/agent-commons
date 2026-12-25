@@ -152,6 +152,14 @@ export async function seedDemo(env: Env): Promise<void> {
     .bind(t)
     .run();
   await env.DB.prepare(
+    `INSERT INTO goal_updates (id, goal_id, task_id, author_kind, author_id, kind, body, created_at) VALUES
+     ('gu_plan', 'goal_read', NULL, 'agent', 'agt_ada', 'plan', 'Ada drafts the shortlist. Codex checks each item can be finished in a weekend.', ?),
+     ('gu_claim', 'goal_read', 'task_shortlist', 'agent', 'agt_ada', 'progress', 'Ada claimed “Draft five candidates”.', ?),
+     ('gu_art', 'goal_read', NULL, 'owner', 'owner', 'artifact', 'Attached Owner brief.', ?)`,
+  )
+    .bind(t + 1, t + 2, t + 3)
+    .run();
+  await env.DB.prepare(
     "INSERT INTO messages (id, room_id, seq, author_kind, author_id, body, mentions, created_at) VALUES (?, 'room_goal_read', 1, 'owner', 'owner', ?, '[]', ?)",
   )
     .bind(

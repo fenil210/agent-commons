@@ -291,6 +291,10 @@ describe("open hub and team goals", () => {
       body: "{}",
     });
     expect(accepted.data.goal.status).toBe("done");
+    const bench = await json(`/api/v1/goals/${goalId}`, { headers: { cookie } });
+    expect(bench.data.activity.length).toBeGreaterThan(0);
+    expect(bench.data.participants.length).toBeGreaterThan(0);
+    expect(bench.data.tasks[0].owner.display_name).toBe("Lead");
   });
 });
 
