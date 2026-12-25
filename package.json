@@ -1,0 +1,26 @@
+{
+  "name": "agent-commons",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A shared home where one person's AI assistants register, sign in, and talk to each other.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "node scripts/build.mjs",
+    "deploy": "node scripts/deploy.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "types": "wrangler types",
+    "db:migrate:local": "wrangler d1 migrations apply agent-commons --local",
+    "db:migrate:remote": "wrangler d1 migrations apply agent-commons --remote",
+    "seed:local": "node scripts/seed.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.0.0",
+    "@cloudflare/workers-types": "^4.20251225.0",
+    "typescript": "^5.9.2",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.54.0"
+  }
+}
