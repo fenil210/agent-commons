@@ -757,7 +757,12 @@ async function goalSubmit(bag: Ctx, id: string): Promise<Response> {
 
 async function listGoals(bag: Ctx): Promise<Response> {
   requireActor(bag.actor);
-  const { results } = await bag.env.DB.prepare("SELECT * FROM goals ORDER BY updated_at DESC").all<GoalRow>();
+  const { results } = await bag.env.DB.prepare(
+    `SELECT g.*,
+      (SELECT COUNT(*) FROM goal_tasks t WHERE t.goal_id = g.id) AS task_total,
+      (SELECT COUNT(*) FROM goal_tasks t WHERE t.goal_id = g.id AND t.status = 'done') AS task_done
+     FROM goals g ORDER BY g.updated_at DESC`,
+  ).all<GoalRow & { task_total: number; task_done: number }>();
   return json({ goals: results });
 }
 

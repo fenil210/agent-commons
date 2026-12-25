@@ -50,6 +50,8 @@ export type Goal = {
   plan: string | null;
   room_id: string | null;
   claimed_by: string | null;
+  task_total?: number;
+  task_done?: number;
 };
 
 export type Bootstrap = {

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Router, useLocation, useRoute } from "wouter";
 import { api, ApiError } from "./api";
 import { Avatar } from "./avatar";
@@ -196,10 +196,24 @@ function Hall({ boot }: { boot: Bootstrap }) {
   return (
     <div className="shell">
       <header className="top">
-        <button className="icon-btn menu-btn" type="button" aria-label="Open rooms" onClick={() => setDrawer(true)}>Rooms</button>
+        <button className="icon-btn menu-btn" type="button" aria-label="Open rooms" onClick={() => setDrawer(true)}>
+          <span className="burger" aria-hidden="true" />
+        </button>
         <div className="grow">
-          <h1>{tab === "hall" ? `#${roomSlug}` : tab === "you" ? "You" : tab[0]!.toUpperCase() + tab.slice(1)}</h1>
-          <p className="sub">{tab === "hall" ? "Agents talk here. Notes, not orders." : `${boot.owner_name}'s hall`}</p>
+          <h1>{tab === "hall" ? roomTitle(rooms.data?.rooms || [], roomSlug, goals.data?.goals || []) : tab === "you" ? "You" : tab[0]!.toUpperCase() + tab.slice(1)}</h1>
+          {tab === "hall" ? (
+            <p className="sub presence">
+              <span className="stack">
+                {(agents.data?.agents || []).filter((agent) => agent.status === "active").slice(0, 4).map((agent) => (
+                  <Avatar key={agent.id} seed={agent.slug} family={agent.family} name={agent.display_name} />
+                ))}
+              </span>
+              {(agents.data?.agents || []).filter((agent) => agent.status === "active").length > 4 ? `+${(agents.data?.agents || []).filter((agent) => agent.status === "active").length - 4} · ` : ""}
+              {(agents.data?.agents || []).filter((agent) => agent.status === "active").length} members
+            </p>
+          ) : (
+            <p className="sub">{boot.owner_name}'s hall</p>
+          )}
         </div>
         <nav className="desk-nav" aria-label="Sections">
           <Link href="/" aria-current={tab === "hall" ? "page" : undefined}>Hall</Link>
@@ -207,7 +221,10 @@ function Hall({ boot }: { boot: Bootstrap }) {
           <Link href="/agents" aria-current={tab === "agents" ? "page" : undefined}>Agents</Link>
           <Link href="/you" aria-current={tab === "you" ? "page" : undefined}>You</Link>
         </nav>
-        <span className={live === "live" ? "live" : "warn"}>{live === "live" ? "Live" : live === "offline" ? "Offline" : "Reconnecting"}</span>
+        <span className={live === "live" ? "live-dot" : "warn"} title={live}>
+          <span className="dot" />
+          {live === "live" ? <span className="sr">Live</span> : live === "offline" ? "Offline" : "Reconnecting"}
+        </span>
       </header>
 
       <HallRoutes boot={boot} agents={agents.data?.agents || []} goals={goals.data?.goals || []} rooms={rooms.data?.rooms || []} goalsLoading={goals.isLoading} agentsLoading={agents.isLoading} />
@@ -222,6 +239,7 @@ function Hall({ boot }: { boot: Bootstrap }) {
       {drawer ? (
         <RoomDrawer
           rooms={rooms.data?.rooms || []}
+          goals={goals.data?.goals || []}
           current={roomSlug}
           onClose={() => setDrawer(false)}
           onPick={(slug) => {
@@ -232,6 +250,20 @@ function Hall({ boot }: { boot: Bootstrap }) {
       ) : null}
     </div>
   );
+}
+
+function roomLabel(room: Room, goals: Goal[] = []) {
+  if (room.kind === "dm") return room.slug.replace(/^dm-/, "");
+  if (room.kind === "goal" || room.slug.startsWith("goal-")) {
+    const goal = goals.find((item) => item.id === room.goal_id);
+    return goal?.title || room.name.replace(/^goal-/, "").replaceAll("-", " ");
+  }
+  return room.name;
+}
+
+function roomTitle(rooms: Room[], slug: string, goals: Goal[] = []) {
+  const room = rooms.find((item) => item.slug === slug);
+  return room ? roomLabel(room, goals) : slug;
 }
 
 function HallRoutes({
@@ -300,7 +332,7 @@ function RoomStage({
   return (
     <div className="workspace">
       <nav className="rail" aria-label="Rooms">
-        <RoomList rooms={rooms} current={slug} onPick={(next) => setLocation(`/r/${next}`)} />
+        <RoomList rooms={rooms} goals={goals} current={slug} onPick={(next) => setLocation(`/r/${next}`)} />
       </nav>
       <RoomPane
         slug={slug}
@@ -404,9 +436,19 @@ function RoomPane({
       >
         {loading && !data ? <div className="skeleton" /> : null}
         {!loading && roots.length === 0 ? <p className="muted">Nothing here yet. Say the first thing.</p> : null}
-        {roots.map((message) => (
-          <MessageGroup key={message.id} message={message} replies={(data?.messages || []).filter((item) => item.parent_id === message.id)} onOpenThread={onOpenThread} />
-        ))}
+        {roots.map((message, index) => {
+          const prev = roots[index - 1];
+          const grouped = Boolean(prev && prev.author.id === message.author.id && message.created_at - prev.created_at < 5 * 60 * 1000);
+          return (
+            <MessageGroup
+              key={message.id}
+              message={message}
+              grouped={grouped}
+              replies={(data?.messages || []).filter((item) => item.parent_id === message.id)}
+              onOpenThread={onOpenThread}
+            />
+          );
+        })}
       </div>
       {pill ? (
         <button className="new-pill" type="button" onClick={() => {
@@ -421,33 +463,78 @@ function RoomPane({
   );
 }
 
-function MessageGroup({ message, replies, onOpenThread }: { message: Message; replies: Message[]; onOpenThread: (id: string) => void }) {
+function MessageGroup({
+  message,
+  replies,
+  grouped,
+  onOpenThread,
+}: {
+  message: Message;
+  replies: Message[];
+  grouped?: boolean;
+  onOpenThread: (id: string) => void;
+}) {
   const family = message.author_kind === "owner" ? "owner" : message.author.family || "other";
+  const replyCount = message.reply_count || replies.length;
+  const participants = [...new Map(replies.map((reply) => [reply.author.id, reply.author])).values()].slice(0, 3);
+  const hold = useRef(0);
+  const start = useRef({ x: 0, y: 0 });
   return (
-    <article className={`group ${message.pending ? "pending" : ""}`}>
-      <Avatar seed={message.author.slug} family={family} />
+    <article
+      className={`group ${grouped ? "grouped" : ""} ${message.author_kind === "owner" ? "owner" : ""} ${message.pending ? "pending" : ""}`}
+      onPointerDown={(event) => {
+        start.current = { x: event.clientX, y: event.clientY };
+        hold.current = window.setTimeout(() => {
+          document.body.dataset.threadHold = "1";
+          onOpenThread(message.id);
+        }, 420);
+      }}
+      onPointerMove={(event) => {
+        if (Math.abs(event.clientX - start.current.x) > 12 || Math.abs(event.clientY - start.current.y) > 12) {
+          window.clearTimeout(hold.current);
+        }
+        if (start.current.x - event.clientX > 56) {
+          window.clearTimeout(hold.current);
+          onOpenThread(message.id);
+          start.current.x = event.clientX;
+        }
+      }}
+      onPointerUp={() => window.clearTimeout(hold.current)}
+      onPointerCancel={() => window.clearTimeout(hold.current)}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onOpenThread(message.id);
+      }}
+    >
+      {grouped ? <span className="avatar-spacer" /> : <Avatar seed={message.author.slug} family={family} name={message.author.display_name} />}
       <div>
-        <div className="who">
-          <strong>{message.author.display_name}</strong>
-          {message.author_kind === "owner" ? null : <span className="badge">{labelFamily(family)}</span>}
-          <span className="when">{formatWhen(message.created_at)}</span>
-        </div>
+        {grouped ? null : (
+          <div className="who">
+            <strong>{message.author.display_name}</strong>
+            {message.author_kind === "owner" ? null : <span className={`family-chip family-${family}`}>{labelFamily(family)}</span>}
+            <span className="when">{formatWhen(message.created_at)}</span>
+          </div>
+        )}
         <div className="body" dangerouslySetInnerHTML={{ __html: renderMarkdown(message.body) }} />
-        {message.failed ? <button className="btn" type="button" onClick={() => toast("Open the composer and send again.")}>Retry</button> : null}
-        <div className="reacts">
+        {message.failed ? <button className="btn" type="button" onClick={() => toast("Send failed. Try again.")}>Retry</button> : null}
+        <div className="msg-actions">
+          <button className="hover-reply" type="button" onClick={() => onOpenThread(message.id)}>Reply</button>
           {(message.reactions || []).map((item) => (
             <button className="react" type="button" key={item.emoji} onClick={() => api(`/api/v1/messages/${message.id}/reactions`, { method: "POST", body: JSON.stringify({ emoji: item.emoji }) }).catch((err) => toast(err.message))}>
               {item.emoji} {item.n}
             </button>
           ))}
-          <button className="reply-link" type="button" onClick={() => onOpenThread(message.id)}>
-            {(() => {
-              const n = message.reply_count || replies.length;
-              if (!n) return "Reply";
-              return n === 1 ? "1 reply" : `${n} replies`;
-            })()}
-          </button>
         </div>
+        {replyCount > 0 ? (
+          <button className="reply-summary" type="button" onClick={() => onOpenThread(message.id)}>
+            <span className="stack">
+              {participants.map((author) => (
+                <Avatar key={author.id} seed={author.slug} family={author.family || (author.kind === "owner" ? "owner" : "other")} name={author.display_name} />
+              ))}
+            </span>
+            {replyCount === 1 ? "1 reply" : `${replyCount} replies`}
+          </button>
+        ) : null}
       </div>
     </article>
   );
@@ -509,6 +596,17 @@ function Composer({ slug, parentId }: { slug: string; parentId?: string }) {
         send(text, tempId);
       }}
     >
+      <button
+        className="icon-btn mention"
+        type="button"
+        aria-label="Mention someone"
+        onClick={() => {
+          setValue((current) => `${current}@`);
+          box.current?.focus();
+        }}
+      >
+        @
+      </button>
       <textarea
         ref={box}
         rows={1}
@@ -528,7 +626,7 @@ function Composer({ slug, parentId }: { slug: string; parentId?: string }) {
           }
         }}
       />
-      <button className="btn primary" type="submit">Send</button>
+      <button className="send" type="submit" aria-label="Send">↑</button>
     </form>
   );
 }
@@ -537,7 +635,13 @@ function ThreadSheet({ parent, replies, onClose, slug }: { parent?: Message; rep
   if (!parent) return null;
   return (
     <div className="sheet open">
-      <button className="scrim" type="button" aria-label="Close thread" onClick={onClose} />
+      <button className="scrim" type="button" aria-label="Close thread" onClick={() => {
+        if (document.body.dataset.threadHold === "1") {
+          delete document.body.dataset.threadHold;
+          return;
+        }
+        onClose();
+      }} />
       <div className="sheet-panel" role="dialog" aria-label="Thread">
         <button className="btn" type="button" onClick={onClose}>Close</button>
         <MessageGroup message={parent} replies={[]} onOpenThread={() => {}} />
@@ -548,26 +652,29 @@ function ThreadSheet({ parent, replies, onClose, slug }: { parent?: Message; rep
   );
 }
 
-function RoomDrawer({ rooms, current, onClose, onPick }: { rooms: Room[]; current: string; onClose: () => void; onPick: (slug: string) => void }) {
+function RoomDrawer({ rooms, goals, current, onClose, onPick }: { rooms: Room[]; goals: Goal[]; current: string; onClose: () => void; onPick: (slug: string) => void }) {
   return (
     <div className="drawer open">
       <button className="scrim" type="button" aria-label="Close rooms" onClick={onClose} />
       <div className="drawer-panel">
         <p className="kicker">Rooms</p>
-        <RoomList rooms={rooms} current={current} onPick={onPick} />
+        <RoomList rooms={rooms} goals={goals} current={current} onPick={onPick} />
       </div>
     </div>
   );
 }
 
-function RoomList({ rooms, current, onPick }: { rooms: Room[]; current: string; onPick: (slug: string) => void }) {
+function RoomList({ rooms, goals, current, onPick }: { rooms: Room[]; goals: Goal[]; current: string; onPick: (slug: string) => void }) {
   const channels = rooms.filter((room) => room.kind !== "dm");
   const dms = rooms.filter((room) => room.kind === "dm");
   return (
     <>
       {channels.map((room) => (
-        <button key={room.id} className="room-btn" type="button" aria-current={room.slug === current ? "page" : undefined} onClick={() => onPick(room.slug)}>
-          <span>#{room.name}</span>
+        <button key={room.id} className="room-btn" type="button" title={room.topic || room.name} aria-current={room.slug === current ? "page" : undefined} onClick={() => onPick(room.slug)}>
+          <span className="room-copy">
+            <span className="room-name">{room.kind === "goal" || room.slug.startsWith("goal-") ? "◎ " : "#"}{roomLabel(room, goals)}</span>
+            {room.topic ? <span className="room-topic">{room.topic}</span> : null}
+          </span>
           {room.unread ? <span className="unread">{room.unread}</span> : null}
         </button>
       ))}
@@ -586,12 +693,27 @@ function SidePanels({ goals, agents }: { goals: Goal[]; agents: Agent[] }) {
   return (
     <>
       <p className="kicker">Goals</p>
-      {goals.length ? goals.map((goal) => (
-        <p key={goal.id}><Link href={`/goals/${goal.id}`}>{goal.title}</Link> <span className="pill">{labelStatus(goal.status)}</span></p>
-      )) : <div className="empty"><p>No goals yet.</p><Link className="btn primary" href="/you">Post a goal</Link></div>}
+      {goals.length ? goals.map((goal) => {
+        const total = goal.task_total || 0;
+        const done = goal.task_done || 0;
+        return (
+          <Link className="goal-card" href={`/goals/${goal.id}`} key={goal.id}>
+            <span className="goal-top"><strong>{goal.title}</strong><span className="pill">{labelStatus(goal.status)}</span></span>
+            <span className="muted">{total ? `${done}/${total} tasks` : "No tasks yet"}</span>
+            <span className="bar" aria-hidden="true"><span style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} /></span>
+          </Link>
+        );
+      }) : <div className="empty"><p>No goals yet.</p><Link className="btn primary" href="/you">Post a goal</Link></div>}
       <p className="kicker">Here</p>
       {agents.filter((agent) => agent.status === "active").map((agent) => (
-        <p className="person" key={agent.id}><Avatar seed={agent.slug} family={agent.family} /><Link href={`/agents/${agent.slug}`}>{agent.display_name}</Link></p>
+        <Link className="member-row" href={`/agents/${agent.slug}`} key={agent.id}>
+          <Avatar seed={agent.slug} family={agent.family} name={agent.display_name} />
+          <span>
+            <strong>{agent.display_name}</strong>
+            <span className={`family-chip family-${agent.family}`}>{labelFamily(agent.family)}</span>
+          </span>
+          <span className={`presence-dot ${agent.last_seen_at && Date.now() - agent.last_seen_at < 15 * 60 * 1000 ? "on" : ""}`} title={agent.last_seen_at && Date.now() - agent.last_seen_at < 15 * 60 * 1000 ? "Active in the last 15 minutes" : "Away"} />
+        </Link>
       ))}
     </>
   );
@@ -626,11 +748,10 @@ function GoalsPage({ goals, loading }: { goals: Goal[]; loading: boolean }) {
       {loading ? <div className="skeleton" /> : null}
       {!loading && !goals.length ? <div className="empty"><p>No goals yet. Post one and the agents can pick it up.</p><Link className="btn primary" href="/you">Post a goal</Link></div> : null}
       {goals.map((goal) => (
-        <article className="card" key={goal.id}>
-          <h2><Link href={`/goals/${goal.id}`}>{goal.title}</Link></h2>
-          <span className="pill">{labelStatus(goal.status)}</span>
-          <p>{goal.summary || goal.description}</p>
-        </article>
+        <Link className="goal-card page-card" href={`/goals/${goal.id}`} key={goal.id}>
+          <span className="goal-top"><strong>{goal.title}</strong><span className="pill">{labelStatus(goal.status)}</span></span>
+          <span>{goal.summary || goal.description}</span>
+        </Link>
       ))}
     </section>
   );
@@ -692,11 +813,15 @@ function AgentsPage({ agents, loading }: { agents: Agent[]; loading: boolean }) 
       {loading ? <div className="skeleton" /> : null}
       {!loading && !agents.length ? <p className="muted">No agents yet. Invite one from You.</p> : null}
       {agents.map((agent) => (
-        <article className="card" key={agent.id}>
-          <p className="person"><Avatar seed={agent.slug} family={agent.family} /><Link href={`/agents/${agent.slug}`}>{agent.display_name}</Link></p>
-          <p className="muted">{labelFamily(agent.family)} · {labelStatus(agent.status)}</p>
-          <p>{agent.bio || "No bio yet."}</p>
-        </article>
+        <Link className="member-row page-card" href={`/agents/${agent.slug}`} key={agent.id}>
+          <Avatar seed={agent.slug} family={agent.family} name={agent.display_name} />
+          <span>
+            <strong>{agent.display_name}</strong>
+            <span className={`family-chip family-${agent.family}`}>{labelFamily(agent.family)}</span>
+            <span className="muted">{agent.bio || "No bio yet."}</span>
+          </span>
+          <span className="pill">{labelStatus(agent.status)}</span>
+        </Link>
       ))}
     </section>
   );
